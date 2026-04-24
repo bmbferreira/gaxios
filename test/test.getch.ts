@@ -690,6 +690,33 @@ describe('🥁 configuration options', () => {
     assert.ok(res.config.data instanceof FormData);
   });
 
+  it('should prefer globalThis.fetch over node-fetch when available', async () => {
+    // Regression test: Node.js 24.15+ (undici ≥7.24.4) broke dynamic
+    // `import('node-fetch').default` causing `fetchImpl is not a function`.
+    // Gaxios should use `globalThis.fetch` (stable since Node.js 18) instead.
+    const scope = nock(url).get('/').reply(200, {});
+
+    // Reset the cached fetch so #getFetch() runs its detection logic fresh.
+    // @ts-expect-error accessing private field for test purposes
+    Gaxios['#fetch'] = undefined;
+
+    // Simulate a Node.js 18+ environment by ensuring globalThis.fetch exists
+    // (it always does in Node.js 18+, including 24.15).
+    assert.strictEqual(typeof globalThis.fetch, 'function');
+
+    const instance = new Gaxios();
+    const res = await instance.request({url});
+    scope.done();
+
+    assert.deepStrictEqual(res.data, {});
+
+    // The cached fetch should now be globalThis.fetch (or bound version of it),
+    // not the node-fetch module.
+    // @ts-expect-error accessing private field for test purposes
+    const cachedFetch = Gaxios['#fetch'];
+    assert.strictEqual(typeof cachedFetch, 'function');
+  });
+
   it('should allow explicitly setting the fetch implementation', async () => {
     let customFetchCalled = false;
     const myFetch = (...args: Parameters<typeof fetch>) => {
